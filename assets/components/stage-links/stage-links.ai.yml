@@ -1,0 +1,42 @@
+# What an agent is told about the links of a stage: the lines joining its
+# items — a job's slots, a pipeline's steps. The vue runs the actions, asking
+# the page as the user's gestures do. In english, never translated: see
+# AgentContractService.
+type: links
+description: "The links joining the items of a graph, each from a way out of one item to a way in of another. Items are named by their title, as the graph shows them."
+actions:
+  links:
+    description: "The links drawn: each by the item it leaves (`from`) and its way out (`port`), and the item it leads to (`to`)."
+    annotations:
+      readOnlyHint: true
+  link:
+    description: "Links a way out of one item to another, as a link is drawn on the graph. A link already there is said so (`already`). An item with several ways out needs one named (`port_required`, its `ports`)."
+    input_schema:
+      properties:
+        from:
+          type: string
+          description: "The item the link leaves from, by its title."
+        port:
+          type: string
+          description: "Its way out; the one there is when left out."
+        to:
+          type: string
+          description: "The item it leads to, by its title."
+        toPort:
+          type: string
+          description: "Its way in, when it has several."
+      required: [from, to]
+    annotations:
+      idempotentHint: true
+  unlink:
+    description: "Takes a link off. None between the two answers `no_link`, with where the first one leads (`next`)."
+    input_schema:
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        port:
+          type: string
+          description: "The way out it leaves from, when several links join the two."
+      required: [from, to]

@@ -12,12 +12,18 @@ import {
   stageGeometryStepPoints
 } from '../../js/Helper/StageGeometry';
 import { buildUniqueId } from '@wexample/js-helpers/Helper/Id';
+import { promiseAllSettledWithin } from '@wexample/js-helpers/Helper/Promise';
+import AgentToolError from '@wexample/symfony-loader/js/Class/AgentToolError';
 
 const T = 'WexampleSymfonyStageBundle.components.stage-links.stage-links::';
 
 // How long a level stretch of a link must be to hold its handle clear of the
 // connectors at both its ends: the handle, and a connector's width each side.
 const HANDLE_ROOM = 64;
+
+// How long an agent's link waits for the page to draw it — the page saving
+// it first —, before answering all the same.
+const AGENT_LINKED_MS = 8000;
 
 // The links between the items of a stage — a layer laid on it (its `layers`
 // slot) —, drawn under the items in their coordinates: `v-model:links`, each
@@ -193,6 +199,148 @@ export default {
   },
 
   methods: {
+    // What an agent reads and does (`stage-links.ai.yml`): the links by the
+    // names of the items they join — an item's `title`, else its `label`,
+    // else its id —, drawn and taken off as the user does, the page asked
+    // the same (`connect`, `remove`); answered once the page has drawn them.
+    getAgentState() {
+      return { links: this.drawnLinks.length, ...(this.linkable && !this.readonly ? {} : { linkable: false }) };
+    },
+
+    getAgentActionElement(action, args) {
+      const item = args?.from ? this.agentItem(args.from, false) : null;
+
+      return item ? this.stage.$el.querySelector(`[data-stage-element="${CSS.escape(String(item.id))}"]`) : null;
+    },
+
+    getAgentActions() {
+      return {
+        links: () => ({
+          links: this.drawnLinks.map((link) => ({
+            from: this.agentName(this.byId[link.from]),
+            port: link.fromPort ?? null,
+            to: this.agentName(this.byId[link.to]),
+            ...(link.toPort ? { toPort: link.toPort } : {})
+          }))
+        }),
+        link: async ({ from, port = null, to, toPort = null }) => {
+          this.agentLinkable();
+          const source = this.agentItem(from);
+          const target = this.agentItem(to);
+          const fromPort = this.agentPort(source, 'out', port);
+          const intoPort = this.agentPort(target, 'in', toPort);
+          const named = { from: this.agentName(source), port: fromPort, to: this.agentName(target) };
+
+          if (this.edges.some((link) => link.from === source.id && link.to === target.id && (link.fromPort ?? null) === fromPort)) {
+            return { linked: named, already: true };
+          }
+
+          await this.agentAfterChange(() => this.$emit('connect', { from: source.id, fromPort, to: target.id, toPort: intoPort }));
+
+          return { linked: named };
+        },
+        unlink: async ({ from, to, port = null }) => {
+          if (!this.removable || this.readonly) {
+            throw new AgentToolError('not_editable');
+          }
+
+          const source = this.agentItem(from);
+          const target = this.agentItem(to);
+          const link = this.edges.find((candidate) => candidate.from === source.id && candidate.to === target.id && (!port || candidate.fromPort === port));
+
+          if (!link) {
+            throw new AgentToolError('no_link', {
+              from: this.agentName(source),
+              to: this.agentName(target),
+              next: this.edges.filter((candidate) => candidate.from === source.id).map((candidate) => this.agentName(this.byId[candidate.to])).filter(Boolean)
+            });
+          }
+
+          await this.agentAfterChange(() => this.$emit('remove', link));
+
+          return { unlinked: { from: this.agentName(source), port: link.fromPort ?? null, to: this.agentName(target) } };
+        }
+      };
+    },
+
+    agentName(item) {
+      return item ? String(item.title ?? item.label ?? item.id) : null;
+    },
+
+    // An item by its name, or its id; none, or several of the name, said
+    // with the names there are.
+    agentItem(name, strict = true) {
+      const wanted = String(name ?? '').trim();
+      const items = Object.values(this.byId);
+      const byId = items.find((item) => String(item.id) === wanted);
+      const byName = items.filter((item) => this.agentName(item).toLowerCase() === wanted.toLowerCase());
+
+      if (byId || byName.length === 1) {
+        return byId ?? byName[0];
+      }
+
+      if (!strict) {
+        return null;
+      }
+
+      if (byName.length > 1) {
+        throw new AgentToolError('item_name_shared', { item: wanted, ids: byName.map((item) => item.id) });
+      }
+
+      throw new AgentToolError('unknown_item', { item: wanted, items: items.map((item) => this.agentName(item)) });
+    },
+
+    // One of an item's ports on a side, by its id: the one there is when
+    // none is named; none such said with those it has. An item declaring
+    // no port is joined at the middle of its edge (null).
+    agentPort(item, side, port) {
+      const ports = (item.ports ?? []).filter((candidate) => candidate.side === side).map((candidate) => candidate.id);
+
+      if (!ports.length) {
+        if (port) {
+          throw new AgentToolError('unknown_port', { item: this.agentName(item), side, port, ports });
+        }
+
+        return null;
+      }
+
+      if (!port) {
+        if (ports.length > 1 && side === 'out') {
+          throw new AgentToolError('port_required', { item: this.agentName(item), ports });
+        }
+
+        return ports[0];
+      }
+
+      if (!ports.includes(port)) {
+        throw new AgentToolError('unknown_port', { item: this.agentName(item), side, port, ports });
+      }
+
+      return port;
+    },
+
+    agentLinkable() {
+      if (!this.linkable || this.readonly) {
+        throw new AgentToolError('not_editable');
+      }
+    },
+
+    // The page asked as the user asks it, the answer once it has drawn the
+    // links again — saved, then handed back —, or after a while all the same.
+    async agentAfterChange(ask) {
+      let stop = () => {};
+      const drawn = new Promise((resolve) => {
+        stop = this.$watch('links', () => resolve(), { deep: true });
+      });
+
+      try {
+        ask();
+        await promiseAllSettledWithin([drawn], AGENT_LINKED_MS);
+      } finally {
+        stop();
+      }
+    },
+
     copy(value) {
       return JSON.parse(JSON.stringify(value ?? []));
     },
