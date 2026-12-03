@@ -51,6 +51,12 @@ const AGENT_LINKED_MS = 8000;
 // where it is (`draft`, the same with `overPort`, the port it would end on,
 // and `over`; null once it is dropped): what it opens where the link would
 // land — a block to be —, and folds while the link finds a port, is its own.
+//
+// `detachable`: a way in one link reaches gives that link up when pressed —
+// its end taken off the port and drawn from where it leaves, as a link being
+// drawn is. Dropped on another way in, it is joined there (`connect`, then
+// `remove` the link it was); dropped elsewhere, taken off (`remove`); let go
+// where it was, left as it is. A way in several links reach draws a new one.
 export default {
   template: '#vue-template-wexample-symfony-stage-bundle-components-stage-links-stage-links',
 
@@ -99,6 +105,11 @@ export default {
       type: Boolean,
       default: false
     },
+    // A link taken off its way in by its end (see above), to a page that may.
+    detachable: {
+      type: Boolean,
+      default: false
+    },
     // How long a link must be to hold its handle, in pixels.
     handleMinLength: {
       type: Number,
@@ -131,8 +142,9 @@ export default {
     },
 
     // A link whose ends are not both on the stage is not drawn.
+    // The link given up by its end, while it is drawn, is the draft alone.
     drawnLinks() {
-      return this.edges.filter((link) => this.byId[link.from] && this.byId[link.to]);
+      return this.edges.filter((link) => this.byId[link.from] && this.byId[link.to] && link.id !== this.draft?.detached?.id);
     },
 
     linkFans() {
@@ -447,6 +459,14 @@ export default {
         return;
       }
 
+      const detached = this.detachedBy(port);
+
+      if (detached) {
+        this.detach(event, port, detached);
+
+        return;
+      }
+
       event.stopPropagation();
       this.draft = { from: port, x: port.x, y: port.y };
       this.$emit('draft', this.draftPayload(port, event));
@@ -474,6 +494,55 @@ export default {
           this.draftTarget = null;
           this.draftLink = null;
           this.$emit('draft', null);
+        }
+      });
+    },
+
+    // The link a way in gives up when pressed, `detachable`: the one alone
+    // reaching it, with the port it leaves; none when the page may not, or
+    // when several reach it.
+    detachedBy(port) {
+      if (!this.detachable || port.side !== 'in') {
+        return null;
+      }
+
+      const reaching = this.drawnLinks.filter((link) => link.to === port.id && (link.toPort ?? null) === (port.port ?? null));
+      const link = reaching.length === 1 ? reaching[0] : null;
+      const source = link && this.drawnPorts.find((candidate) => candidate.side === 'out' && candidate.id === link.from && (candidate.port ?? null) === (link.fromPort ?? null));
+
+      return source ? { link, source } : null;
+    },
+
+    // The link's end taken off its way in, drawn from where it leaves until
+    // dropped: on another way in, joined there; elsewhere, taken off; where
+    // it was, or never moved, left as it is.
+    detach(event, port, { link, source }) {
+      event.stopPropagation();
+      this.draft = { from: source, ...this.stage.toWorld(event), detached: link };
+      this.stage.startGesture(event, {
+        type: 'layer',
+        onMove: (moveEvent) => {
+          const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+
+          this.draft = { ...this.draft, ...this.stage.toWorld(moveEvent) };
+          this.draftTarget = this.portTarget(source, under?.closest('[data-stage-grip]'))?.key ?? null;
+        },
+        onUp: (upEvent, gesture) => {
+          const under = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
+          const target = this.portTarget(source, under?.closest('[data-stage-grip]'));
+
+          this.draft = null;
+          this.draftTarget = null;
+
+          if (!gesture.moved || target?.key === port.key) {
+            return;
+          }
+
+          if (target) {
+            this.$emit('connect', { from: source.id, fromPort: source.port, to: target.id, toPort: target.port });
+          }
+
+          this.$emit('remove', link);
         }
       });
     },
