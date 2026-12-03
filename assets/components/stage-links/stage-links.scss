@@ -125,13 +125,22 @@
   }
 }
 
-// The link's middle: a dot as wide as its connectors, in its colour.
+// The link's middle: a dot as wide as its connectors, in its colour — out
+// of sight unless the link is lit: links sharing a line would leave their
+// middles on it, read as connectors. The pointer finds the handle all the
+// same, its button showing.
 .stage--link-dot {
   pointer-events: none;
   width: calc(var(--stage-connector-radius) * 2);
   height: calc(var(--stage-connector-radius) * 2);
   border-radius: 50%;
   background: var(--border-color-strong);
+  opacity: 0;
+}
+
+.stage--link-handle.is-highlighted .stage--link-dot {
+  opacity: 1;
+  background: var(--color-selected);
 }
 
 // The button: a disc on the link, ringed in the link's colour as its
