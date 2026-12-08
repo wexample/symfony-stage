@@ -1,6 +1,6 @@
 # symfony_stage
 
-Version: 2.0.24
+Version: 2.0.25
 
 Create interactive editor in Symfony
 
