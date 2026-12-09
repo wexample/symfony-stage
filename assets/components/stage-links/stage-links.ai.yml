@@ -10,7 +10,11 @@ actions:
     annotations:
       readOnlyHint: true
   link:
-    description: "Links a way out of one item to another, as a link is drawn on the graph. A link already there is said so (`already`). An item with several ways out needs one named (`port_required`, its `ports`)."
+    description: "Links a way out of one item to another, as a link is drawn on the graph."
+    answer:
+      already: "`already`: that link was there already — nothing was changed."
+    errors:
+      port_required: "`port_required`: the item has several ways out — name one of its `ports`."
     input_schema:
       properties:
         from:
@@ -29,7 +33,9 @@ actions:
     annotations:
       idempotentHint: true
   unlink:
-    description: "Takes a link off. None between the two answers `no_link`, with where the first one leads (`next`)."
+    description: "Takes a link off."
+    errors:
+      no_link: "`no_link`: no link between the two — `next` says where the first one leads."
     input_schema:
       properties:
         from:
