@@ -4,6 +4,12 @@
 # AgentContractService.
 type: links
 description: "The links joining the items of a graph, each from a way out of one item to a way in of another. Items are named by their title, as the graph shows them."
+# What its actions answer when something cannot be done: said with the answer
+# holding the code (symfony-loader, AgentToolNoticeService), never ahead.
+errors:
+  unknown_item: "`unknown_item`: the graph has no item of that title — `items` gives the titles there are: call again with one of them, as written, if it is the one meant."
+  item_name_shared: "`item_name_shared`: several items bear that title — `ids` gives theirs; an id names one alone."
+  not_editable: "`not_editable`: the links here cannot be changed — the graph is read-only, or does not let links be drawn or taken off; nothing was changed."
 actions:
   links:
     description: "The links drawn: each by the item it leaves (`from`) and its way out (`port`), and the item it leads to (`to`)."
@@ -15,6 +21,7 @@ actions:
       already: "`already`: that link was there already — nothing was changed."
     errors:
       port_required: "`port_required`: the item has several ways out — name one of its `ports`."
+      unknown_port: "`unknown_port`: the item (`item`) has no such way on that `side` (`out`, its ways out; `in`, its ways in) — `ports` gives those it has, none when it is joined at its middle; nothing was linked."
     input_schema:
       properties:
         from:
