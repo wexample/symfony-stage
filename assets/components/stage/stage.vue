@@ -295,13 +295,17 @@ export default {
   },
 
   created() {
+    // Each item's box as the stage draws it, by its id, and the id of each
+    // box: watched for its size, measured, pointed at. Not reactive.
+    this.elementEls = new Map();
+    this.elementIds = new Map();
     this.history = new StageHistory();
     // Each item measured as it is drawn and whenever it changes size.
     this.sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => this.onResize(entries));
     // What is drawn again inside an item — a tab picked, a row added — moves
     // its ports without changing its size: read again, once per frame.
     this.portsObserver = typeof MutationObserver === 'undefined' ? null : new MutationObserver((mutations) => {
-      if (mutations.some((mutation) => (mutation.target.nodeType === Node.ELEMENT_NODE ? mutation.target : mutation.target.parentElement)?.closest('[data-stage-element]'))) {
+      if (mutations.some((mutation) => this.elementIdAt(mutation.target) !== null)) {
         this.measurePortsSoon();
       }
     });
@@ -359,6 +363,40 @@ export default {
   },
 
   methods: {
+    setElement(id, el) {
+      const before = this.elementEls.get(id);
+
+      if (before && before !== el) {
+        this.elementIds.delete(before);
+      }
+
+      if (el) {
+        this.elementEls.set(id, el);
+        this.elementIds.set(el, id);
+      } else {
+        this.elementEls.delete(id);
+      }
+    },
+
+    // The item a node of the page stands in — what the pointer is over —,
+    // by its id; null when it stands in none.
+    elementIdAt(node) {
+      for (let el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement; el && el !== this.$refs.root; el = el.parentElement) {
+        if (this.elementIds.has(el)) {
+          return this.elementIds.get(el);
+        }
+      }
+
+      return null;
+    },
+
+    // An item's box, by its id: where a hand goes to act on it, from the
+    // stage's own parts (its links) or from whoever draws in it. Null when
+    // it is not drawn.
+    elementOf(id) {
+      return this.elementEls.get(String(id)) ?? this.elementEls.get(id) ?? null;
+    },
+
     copy(value) {
       return JSON.parse(JSON.stringify(value ?? []));
     },
@@ -432,7 +470,7 @@ export default {
         return;
       }
 
-      this.$refs.root.querySelectorAll('[data-stage-element]').forEach((el) => {
+      this.elementEls.forEach((el) => {
         if (!el.dataset.stageObserved) {
           el.dataset.stageObserved = '1';
           this.sizeObserver.observe(el);
@@ -445,7 +483,7 @@ export default {
       let changed = false;
 
       entries.forEach((entry) => {
-        const id = entry.target.dataset.stageElement;
+        const id = this.elementIds.get(entry.target);
         const box = entry.borderBoxSize?.[0];
         const size = {
           width: Math.round(box ? box.inlineSize : entry.target.offsetWidth),
@@ -468,7 +506,7 @@ export default {
 
     measurePortsSoon() {
       cancelAnimationFrame(this.portsFrame);
-      this.portsFrame = requestAnimationFrame(() => this.measurePorts([...(this.$refs.root?.querySelectorAll('[data-stage-element]') ?? [])]));
+      this.portsFrame = requestAnimationFrame(() => this.measurePorts([...this.elementEls.values()]));
     },
 
     // Where the ports of these items stand in them, read on their markup: the
@@ -481,7 +519,7 @@ export default {
       let changed = false;
 
       elements.forEach((el) => {
-        const id = el.dataset?.stageElement;
+        const id = this.elementIds.get(el);
         const rows = el.querySelectorAll?.('[data-stage-port]') ?? [];
 
         if (!id || !rows.length) {
@@ -573,7 +611,7 @@ export default {
     // read from the point.
     onDoubleClick(event) {
       const under = document.elementFromPoint(event.clientX, event.clientY);
-      const id = under?.closest('[data-stage-element]')?.getAttribute('data-stage-element');
+      const id = this.elementIdAt(under);
 
       if (id) {
         this.$emit('open', id);
@@ -593,15 +631,14 @@ export default {
         return;
       }
 
-      const elementEl = event.target.closest('[data-stage-element]');
+      const id = this.elementIdAt(event.target);
       const additive = event.ctrlKey || event.metaKey || event.shiftKey;
 
       if (!this.readonly) {
         this.$refs.root.focus({ preventScroll: true });
       }
 
-      if (elementEl) {
-        const id = elementEl.dataset.stageElement;
+      if (id !== null) {
 
         if (additive) {
           this.select(this.selection.includes(id)

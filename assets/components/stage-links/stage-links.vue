@@ -222,7 +222,7 @@ export default {
     getAgentActionElement(action, args) {
       const item = args?.from ? this.agentItem(args.from, false) : null;
 
-      return item ? this.stage.$el.querySelector(`[data-stage-element="${CSS.escape(String(item.id))}"]`) : null;
+      return item ? this.stage.elementOf(item.id) : null;
     },
 
     getAgentActions() {
@@ -486,7 +486,7 @@ export default {
 
           if (targetEl) {
             this.connectTo(port, targetEl);
-          } else if (gesture.moved && !under?.closest('[data-stage-element]')) {
+          } else if (gesture.moved && this.stage.elementIdAt(under) === null) {
             this.connectVoid(port, upEvent);
           }
 
