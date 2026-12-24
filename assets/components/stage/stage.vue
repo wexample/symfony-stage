@@ -136,6 +136,13 @@ export default {
       type: Object,
       default: null
     },
+    // Opened scaled to what it holds — zoomToFit(), within the zoom's bounds
+    // — once its items are first measured, when no view is given: a tree
+    // seen whole in a narrow panel.
+    autoFit: {
+      type: Boolean,
+      default: false
+    },
     zoomMin: {
       type: Number,
       default: 0.25
@@ -177,6 +184,8 @@ export default {
       // then on is a move of theirs a move to be seen — an item laid where
       // its measure puts it appears there, it does not travel there.
       settled: {},
+      // Whether it was scaled to what it holds already (`autoFit`): once.
+      autoFitted: false,
       // What the layers hand the stage: their state, what they hold.
       layers: [],
       pan: { x: 0, y: 0 },
@@ -229,9 +238,11 @@ export default {
       return this.items.map((item) => {
         const at = laid?.get(item.id);
 
-        const height = item.height || this.sizes[item.id]?.height || 0;
+        // As wide and as tall as it says, or as its markup takes: a link
+        // leaves its right edge.
+        const { width, height } = this.sizeOf(item);
 
-        return { ...item, ...(at ? { x: at.x, y: at.y } : {}), height, ports: this.portsOf(item, height) };
+        return { ...item, ...(at ? { x: at.x, y: at.y } : {}), width, height, ports: this.portsOf(item, height) };
       });
     },
 
@@ -268,6 +279,11 @@ export default {
         this.$nextTick(() => {
           this.pan = this.clampPan(this.pan);
         });
+      }
+
+      if (this.autoFit && !this.autoFitted && !this.view && this.placed.length && this.placed.every((item) => this.isPlaced(item))) {
+        this.autoFitted = true;
+        this.$nextTick(() => this.zoomToFit());
       }
 
       const arriving = this.placed.filter((item) => this.isPlaced(item) && !this.settled[item.id]).map((item) => item.id);
