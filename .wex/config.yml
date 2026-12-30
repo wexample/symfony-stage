@@ -4,7 +4,7 @@ domains: []
 git:
   publication_strategy: main_push
 global:
-  name: symfony_stage
+  name: symfony-stage
   type: app
   version: 3.0.3
 wex:
